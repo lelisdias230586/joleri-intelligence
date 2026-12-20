@@ -4,9 +4,11 @@ MVP técnico de um token de utilidade para acesso a sinais e previsões de tradi
 
 > **Estado atual:** protótipo para desenvolvimento e testnet. Não foi implantado em mainnet, não possui liquidez, não está listado na Binance e não está autorizado para venda pública.
 
-## Painel de assinaturas 2.1
+## Painel de assinaturas e Radar Joleri 2.2
 
-A versão 2.1 usa os contratos V2 já implantados na BSC Testnet. Ela permite comparar Basic, Pro e Elite, simular de 30 a 360 dias e consultar a carteira Joleri Tester sem conectar uma carteira. As operações no painel continuam restritas à conta de teste na rede 97.
+A versão 2.2 usa os contratos V2 já implantados na BSC Testnet. Ela permite comparar Basic, Pro e Elite, simular de 30 a 360 dias e consultar a carteira Joleri Tester sem conectar uma carteira. As operações no painel continuam restritas à conta de teste na rede 97.
+
+O [Radar Joleri](docs/RADAR_V2_2.md) permite comparar os 24 fechamentos horários de BTC, ETH e BNB em USDT. O servidor exige uma mensagem de entrada assinada pela Joleri Tester e consulta a assinatura no contrato a cada pedido de dados. O radar exibe histórico de preços. Não gera previsões nem envia ordens.
 
 Com Node.js 22.13 ou superior, na raiz do projeto, execute no PowerShell
 
@@ -17,9 +19,9 @@ npm run validate:subscription-v2
 npm run dapp
 ```
 
-Abra [o painel local](http://127.0.0.1:5173). A consulta usa o RPC público da BNB Chain. A validação separa o recibo da primeira compra do estado atual. Uma assinatura vencida mantém seu histórico de pagamento. O painel e a consulta dispensam chaves de implantação.
+Abra [o painel local](http://127.0.0.1:5173). O comando compila a interface e o servidor e os inicia no mesmo endereço local. A consulta usa o RPC público da BNB Chain. A validação separa o recibo da primeira compra do estado atual. Uma assinatura vencida mantém seu histórico de pagamento. O painel e a consulta dispensam chaves de implantação.
 
-Consulte o [guia do painel e dos testes](docs/ASSINATURAS_V2_1.md) antes de usar a carteira.
+Consulte o [guia de assinaturas](docs/ASSINATURAS_V2_1.md) e o [guia de entrada e acesso ao radar](docs/RADAR_V2_2.md) antes de usar a carteira.
 
 ## O que está incluído
 

@@ -6,6 +6,7 @@ import {
   V2, RPC, accessAbi, tokenAbi, confirmPurchase, quote, readSnapshot,
 } from "./joleri.ts";
 import { el, initView, draw, notify, selection, jolr, date } from "./view.js";
+import { updateRadar, openRadar, closeRadar } from "./radar.js";
 
 const publicReader = createPublicClient({ chain, transport: http(RPC, { retryCount: 1, timeout: 15000 }) });
 let session;
@@ -16,6 +17,7 @@ let pendingHash;
 
 function render() {
   draw(snapshot, { wallet: Boolean(session), busy });
+  updateRadar(session, snapshot, busy || !!pendingHash);
   if (pendingHash) {
     el("actions").hidden = true;
     el("statusBox").textContent = "Transação pendente. Use Atualizar para conferir o recibo antes de operar.";
@@ -33,6 +35,7 @@ function invalidate(message) {
       session.provider.removeListener?.(name, walletChanged);
     }
   }
+  closeRadar();
   session = undefined;
   snapshot = undefined;
   busy = false;
@@ -238,6 +241,12 @@ async function reload(id) {
   } else await refresh(id);
 }
 initView(render);
+el("openRadar").onclick = () => perform(async id => {
+  if (!session || !snapshot?.active || !isAddressEqual(session.account, V2.tester)) return;
+  const check = async () => { await ensureWallet(id); guard(id); };
+  await openRadar(session, check, () => isCurrent(id));
+});
+el("logoutRadar").onclick = () => perform(async () => { await closeRadar(); });
 el("connectButton").onclick = () => perform(connect);
 el("refreshButton").onclick = () => perform(reload);
 for (const action of Object.keys(permissions)) {

@@ -55,4 +55,4 @@ Os saldos desse bloco aparecem em `endOfPaymentBlock`. Um nó sem histórico pod
 - Na rede pública de teste, a consulta confirmou o recibo original e o vencimento em 31/08/2026 às 21h31 no horário de Brasília. No bloco 149.628.565, a conta tinha 10.000 JOLR, sem aprovação pendente. Faltavam 500 JOLR para um novo período Basic. Os RPCs públicos consultados não permitiram confirmar os saldos históricos do bloco antigo.
 - Nenhuma transação foi transmitida à rede pública durante essa validação. Ainda falta testar uma renovação com a extensão MetaMask real e o saldo de teste necessário. A validação local não equivale a uma auditoria independente.
 
-O próximo passo funcional é vincular a sessão do produto à comprovação da titularidade da carteira e verificar `accessStatus` no servidor a cada requisição protegida. O painel é uma interface de teste e não autoriza acesso a conteúdo privado.
+A [versão 2.2](RADAR_V2_2.md) acrescenta a entrada por mensagem assinada e consulta `accessStatus` no servidor a cada requisição do radar.

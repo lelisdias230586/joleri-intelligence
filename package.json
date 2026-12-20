@@ -12,16 +12,20 @@
     "check": "hardhat compile && tsc --noEmit && hardhat test",
     "deploy:local": "hardhat ignition deploy ignition/modules/Joleri.ts",
     "deploy:bsc-testnet": "hardhat ignition deploy ignition/modules/Joleri.ts --network bscTestnet --deployment-id bsc-testnet-v2 --parameters ignition/parameters/bsc-testnet.json --verify",
-    "dapp": "vite dapp --host 127.0.0.1 --port 5173",
-    "dapp:build": "vite build dapp --outDir ../dist-dapp --emptyOutDir",
+    "dapp": "npm run dapp:build && npm run dapp:serve",
+    "dapp:build": "vite build dapp --outDir ../dist-dapp --emptyOutDir && tsc -p tsconfig.server.json",
     "verify:bsc-testnet": "hardhat ignition verify bsc-testnet-v2 --network bscTestnet",
-    "validate:subscription-v2": "hardhat run --no-compile scripts/check-tester-subscription-v2.ts"
+    "validate:subscription-v2": "hardhat run --no-compile scripts/check-tester-subscription-v2.ts",
+    "dapp:serve": "node dist/server/start.js"
   },
   "dependencies": {
-    "@openzeppelin/contracts": "5.6.1"
+    "@openzeppelin/contracts": "5.6.1",
+    "viem": "2.58.14",
+    "zod": "4.6.6"
   },
   "overrides": {
-    "tmp": "0.2.7"
+    "tmp": "0.2.7",
+    "ws": "8.23.4"
   },
   "devDependencies": {
     "@nomicfoundation/hardhat-ignition": "^3.1.8",
@@ -30,7 +34,6 @@
     "hardhat": "^3.12.0",
     "solc": "0.8.28",
     "typescript": "~6.0.3",
-    "viem": "^2.55.10",
     "vite": "^8.2.0"
   }
 }

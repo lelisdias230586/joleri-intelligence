@@ -109,12 +109,27 @@
         <a class="link live" id="transactionLink" target="_blank" rel="noreferrer" hidden>Ver transação no BscScan ↗</a>
       </section>
     </div>
+    <section class="panel radar" aria-labelledby="radarTitle">
+      <div class="row radar-heading">
+        <div>
+          <span class="tiny">Área do assinante</span>
+          <h2 id="radarTitle">Radar de mercado</h2>
+        </div>
+        <div class="row radar-buttons">
+          <button type="button" class="secondary" id="logoutRadar" hidden>Encerrar sessão</button>
+          <button type="button" class="primary" id="openRadar" disabled>Entrar com a carteira</button>
+        </div>
+      </div>
+      <p id="radarStatus" role="status" aria-live="polite">BTC, ETH e BNB nas últimas 24 horas completas.</p>
+      <div id="radarCards" hidden></div>
+      <p class="meta" id="radarSource" hidden></p>
+    </section>
     <details class="technical">
       <summary>Contratos V2 e comprovante de teste</summary>
       <div id="links"></div>
       <p id="receiptInfo">A primeira compra da Joleri Tester é independente da validade atual.</p>
     </details>
-    <footer><span>Joleri Intelligence · 2.1</span><span id="footnote">Somente testes. A Joleri nunca solicita sua frase secreta ou chave privada.</span></footer>
+    <footer><span>Joleri Intelligence · 2.2</span><span id="footnote">Somente testes. A Joleri nunca solicita sua frase secreta ou chave privada.</span></footer>
     <noscript>Ative o JavaScript para consultar os dados de teste.</noscript>
   </main>
   <dialog id="review">
