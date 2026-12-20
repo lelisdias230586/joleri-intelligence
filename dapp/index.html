@@ -1,181 +1,134 @@
 <!doctype html>
 <html lang="pt-BR">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta
-      name="description"
-      content="Interface local para validar a assinatura Basic do Joleri Access na BNB Smart Chain Testnet."
-    />
-    <title>Joleri Access | Testnet</title>
-    <link rel="stylesheet" href="/style.css" />
-  </head>
-  <body>
-    <main class="shell">
-      <header class="hero">
-        <p class="eyebrow">JOLERI INTELLIGENCE</p>
-        <h1>Teste de assinatura Basic</h1>
-        <p class="subtitle">
-          Ambiente local conectado exclusivamente à BNB Smart Chain Testnet.
-        </p>
-      </header>
-
-      <section class="security-note" aria-label="Aviso de segurança">
-        <strong>Segurança:</strong> esta página nunca solicita chave privada,
-        frase secreta ou senha. Toda assinatura acontece dentro da MetaMask.
-      </section>
-
-      <section class="panel connect-panel">
-        <div class="button-row">
-          <button id="connectButton" class="primary" type="button">
-            Conectar MetaMask
-          </button>
-          <button id="refreshButton" class="secondary" type="button" disabled>
-            Atualizar dados
-          </button>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Consulte a carteira de teste JOLR e calcule o custo de uma assinatura na BSC Testnet.">
+  <title>Joleri Intelligence · Assinaturas</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <div class="wrap bar">
+      <div class="brand">
+        <svg aria-hidden="true" viewBox="0 0 38 38" fill="none">
+          <rect width="38" height="38" rx="11" fill="#103D38"/>
+          <path d="M25.5 8v13a8 8 0 0 1-16 0h5a3 3 0 0 0 6 0V8Z" fill="#BDF88E"/>
+          <path d="M11 10h7v5h-7z" fill="white"/>
+        </svg>
+        <div>Joleri <span>Intelligence</span></div>
+      </div>
+      <span class="network">BSC Testnet · 97</span>
+      <button id="connectButton" class="primary live" type="button">Conectar MetaMask</button>
+      <span id="offlineBadge" class="pill" hidden>Consulta salva</span>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="heading">
+      <div>
+        <h1>Assinaturas</h1>
+        <p id="mode">Consulta pública da carteira de teste · Sem conexão com a MetaMask</p>
+      </div>
+      <button id="refreshButton" class="refresh live" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6v6h-6M4 18v-6h6M20 12a8 8 0 0 0-14-5m-2 5a8 8 0 0 0 14 5"/></svg>Atualizar
+      </button>
+    </div>
+    <div id="notice" role="status" aria-live="polite" hidden></div>
+    <div class="columns">
+      <div class="left">
+        <section class="wallet" aria-label="Carteira">
+          <svg viewBox="0 0 180 156" aria-hidden="true" class="coin" fill="none">
+            <defs>
+              <linearGradient id="edge" x2="0.85" y2="0.7">
+                <stop stop-color="#efffcf"/><stop offset="0.47" stop-color="#a8e18b"/>
+                <stop offset="0.75" stop-color="#4c9f7b"/><stop offset="1" stop-color="#c9f8a3"/>
+              </linearGradient>
+              <linearGradient id="metal" x2="0.85" y2="1">
+                <stop stop-color="#b7ef96"/><stop offset="0.42" stop-color="#74be91"/>
+                <stop offset="1" stop-color="#257769"/>
+              </linearGradient>
+            </defs>
+            <g transform="rotate(24 90 78)">
+              <ellipse cx="100" cy="74" rx="46" ry="62" stroke="#a4d993" stroke-width="1.5" fill="url(#edge)"/>
+              <path d="M93 12q46 0 46 62t-46 62" stroke="#407960"/>
+              <ellipse cx="87" cy="74" rx="46" ry="62" fill="url(#metal)" stroke="#d7feb3" stroke-width="2"/>
+              <ellipse cx="87" cy="74" rx="39" ry="54" stroke="#215e50"/>
+              <ellipse cx="88" cy="75" rx="38" ry="53" stroke="#cbffac"/>
+              <path d="M97 43h11v39q0 23-20 23T67 82h11q0 10 10 10t9-10zM74 49h15v12H74z" fill="#174b40"/>
+              <path d="M95 41h11v39q0 23-20 23T65 80h11q0 10 10 10t9-10zM72 47h15v12H72z" fill="url(#edge)"/>
+            </g>
+          </svg>
+          <div class="wallet-text">
+            <p class="caption" id="owner">Joleri Tester</p>
+            <h2>Saldo de teste</h2>
+            <div class="amount"><span id="balance">—</span> <span class="ticker">JOLR</span></div>
+            <a id="account" class="mono" target="_blank" rel="noreferrer">—</a>
+          </div>
+          <div class="stats">
+            <div><span>Saldo para taxas</span><strong id="gas">—</strong></div>
+            <div><span>Valor aprovado</span><strong id="allowance">—</strong></div>
+          </div>
+        </section>
+        <section class="panel access">
+          <div class="row"><h2>Acesso da carteira</h2><span id="badge" class="pill">Em consulta</span></div>
+          <dl>
+            <div><dt>Último plano</dt><dd id="currentPlan">—</dd></div>
+            <div><dt>Validade em Brasília</dt><dd id="expires">—</dd></div>
+            <div><dt>Mínimo contratado</dt><dd id="held">—</dd></div>
+          </dl>
+          <p id="reason" hidden></p>
+        </section>
+        <div id="asOf" class="meta"></div>
+      </div>
+      <section class="panel estimate">
+        <div class="row"><h2>Simular assinatura</h2><span class="tiny">JOLR V2</span></div>
+        <fieldset>
+          <legend class="sr-only">Plano</legend>
+          <div class="plans" id="plans"></div>
+        </fieldset>
+        <div class="duration">
+          <label for="periods">Duração</label>
+          <select id="periods"></select>
         </div>
-
-        <div id="statusBox" class="status info" role="status" aria-live="polite">
-          Conecte a MetaMask usando a conta Joleri Tester.
+        <dl class="cost">
+          <div><dt id="feeLabel">Pagamento</dt><dd id="fee">—</dd></div>
+          <div><dt>Saldo que precisa ficar na carteira</dt><dd id="minimum">—</dd></div>
+          <div class="total"><dt>Saldo necessário</dt><dd id="total">—</dd></div>
+        </dl>
+        <div class="coverage" id="coverage" hidden>
+          <div class="row"><strong id="gap"></strong><span id="percent"></span></div>
+          <div class="track"><div id="fill"></div></div>
+          <p id="detail"></p>
         </div>
-
-        <a
-          id="transactionLink"
-          class="transaction-link"
-          href="#"
-          target="_blank"
-          rel="noreferrer"
-          hidden
-        >
-          Ver transação no BscScan
-        </a>
+        <p class="hint" id="statusBox" role="status" aria-live="polite">Consultando a rede de teste…</p>
+        <div class="actions live" id="actions" hidden>
+          <button class="secondary" type="button" id="revokeButton" disabled hidden>Zerar aprovação</button>
+          <button class="secondary" type="button" id="approveButton" disabled>Aprovar</button>
+          <button class="primary" type="button" id="subscribeButton" disabled>Assinar</button>
+        </div>
+        <a class="link live" id="transactionLink" target="_blank" rel="noreferrer" hidden>Ver transação no BscScan ↗</a>
       </section>
-
-      <section class="dashboard" aria-label="Dados da assinatura">
-        <article class="panel metric-card">
-          <h2>Conexão</h2>
-          <dl>
-            <div>
-              <dt>Rede</dt>
-              <dd id="networkValue">—</dd>
-            </div>
-            <div>
-              <dt>Conta</dt>
-              <dd id="accountValue">—</dd>
-            </div>
-            <div>
-              <dt>Validação</dt>
-              <dd id="accountValidation">—</dd>
-            </div>
-            <div>
-              <dt>Gás disponível</dt>
-              <dd id="nativeBalance">—</dd>
-            </div>
-          </dl>
-        </article>
-
-        <article class="panel metric-card">
-          <h2>Saldo JOLR</h2>
-          <p id="tokenBalance" class="large-value">—</p>
-          <dl>
-            <div>
-              <dt>Aprovado para Access</dt>
-              <dd id="allowanceValue">—</dd>
-            </div>
-            <div>
-              <dt>Contrato</dt>
-              <dd>JOLR V2</dd>
-            </div>
-          </dl>
-        </article>
-
-        <article class="panel metric-card">
-          <h2>Plano Basic</h2>
-          <dl>
-            <div>
-              <dt>Saldo mínimo</dt>
-              <dd id="minimumBalance">—</dd>
-            </div>
-            <div>
-              <dt>Mensalidade</dt>
-              <dd id="monthlyFee">—</dd>
-            </div>
-            <div>
-              <dt>Necessário agora</dt>
-              <dd id="requiredBalance">—</dd>
-            </div>
-            <div>
-              <dt>Plano habilitado</dt>
-              <dd id="planEnabled">—</dd>
-            </div>
-          </dl>
-        </article>
-
-        <article class="panel metric-card">
-          <h2>Acesso</h2>
-          <p id="accessBadge" class="access-badge inactive">Não conectado</p>
-          <dl>
-            <div>
-              <dt>Plano atual</dt>
-              <dd id="currentPlan">—</dd>
-            </div>
-            <div>
-              <dt>Validade</dt>
-              <dd id="expirationValue">—</dd>
-            </div>
-          </dl>
-        </article>
-      </section>
-
-      <section class="panel action-panel">
-        <h2>Executar assinatura de teste</h2>
-        <p class="muted">
-          As ações ficam disponíveis somente para a conta Joleri Tester na rede 97.
-        </p>
-
-        <ol class="steps">
-          <li>
-            <div>
-              <strong>Aprovar a mensalidade</strong>
-              <span>Aprovação exata de 500 JOLR, sem permissão ilimitada.</span>
-            </div>
-            <button id="approveButton" class="primary" type="button" disabled>
-              Aprovar 500 JOLR
-            </button>
-          </li>
-          <li>
-            <div>
-              <strong>Assinar o plano Basic</strong>
-              <span>Compra de um período de 30 dias.</span>
-            </div>
-            <button id="subscribeButton" class="primary" type="button" disabled>
-              Assinar Basic por 1 mês
-            </button>
-          </li>
-        </ol>
-      </section>
-
-      <section class="panel contracts-panel">
-        <h2>Contratos utilizados</h2>
-        <p>
-          Token:
-          <a
-            href="https://testnet.bscscan.com/address/0xFE67d22F3540B4368340e2043B404bB7205eC441"
-            target="_blank"
-            rel="noreferrer"
-          >0xFE67…eC441</a>
-        </p>
-        <p>
-          Access:
-          <a
-            href="https://testnet.bscscan.com/address/0x8148Eb91811296DaE1c01008cdf54bEA18e45DDe"
-            target="_blank"
-            rel="noreferrer"
-          >0x8148…45DDe</a>
-        </p>
-      </section>
-    </main>
-
-    <script type="module" src="/main.js"></script>
-  </body>
+    </div>
+    <details class="technical">
+      <summary>Contratos V2 e comprovante de teste</summary>
+      <div id="links"></div>
+      <p id="receiptInfo">A primeira compra da Joleri Tester é independente da validade atual.</p>
+    </details>
+    <footer><span>Joleri Intelligence · 2.1</span><span id="footnote">Somente testes. A Joleri nunca solicita sua frase secreta ou chave privada.</span></footer>
+    <noscript>Ative o JavaScript para consultar os dados de teste.</noscript>
+  </main>
+  <dialog id="review">
+    <form method="dialog">
+      <h2 id="reviewTitle">Revisar operação</h2>
+      <p id="summary"></p>
+      <p>BNB Smart Chain Testnet · Rede 97</p>
+      <p class="mono" id="destination"></p>
+      <div class="actions">
+        <button class="secondary" value="cancel" autofocus>Cancelar</button>
+        <button class="primary" value="continue">Ir à MetaMask</button>
+      </div>
+    </form>
+  </dialog>
+  <script type="module" src="/main.js"></script>
+</body>
 </html>

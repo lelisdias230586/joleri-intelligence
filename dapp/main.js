@@ -1,618 +1,246 @@
 import {
-  createPublicClient,
-  createWalletClient,
-  custom,
-  formatEther,
-  formatUnits,
-  getAddress,
-  parseAbi,
+  createPublicClient, createWalletClient, custom, getAddress, http, isAddressEqual, parseEventLogs,
 } from "viem";
-import { bscTestnet } from "viem/chains";
+import { bscTestnet as chain } from "viem/chains";
+import {
+  V2, RPC, accessAbi, tokenAbi, confirmPurchase, quote, readSnapshot,
+} from "./joleri.ts";
+import { el, initView, draw, notify, selection, jolr, date } from "./view.js";
 
-const TOKEN = getAddress(
-  "0xFE67d22F3540B4368340e2043B404bB7205eC441",
-);
-
-const ACCESS = getAddress(
-  "0x8148Eb91811296DaE1c01008cdf54bEA18e45DDe",
-);
-
-const EXPECTED_TESTER = getAddress(
-  "0x1D34F5b9FAfcCb22bc0Bca4D3dC0d42b309a0eE4",
-);
-
-const BASIC_PLAN_ID = 1;
-const PURCHASE_MONTHS = 1;
-const TOKEN_UNIT = 10n ** 18n;
-const EXPECTED_BASIC_MINIMUM = 10_000n * TOKEN_UNIT;
-const EXPECTED_BASIC_FEE = 500n * TOKEN_UNIT;
-const EXPECTED_CHAIN_ID_HEX = "0x61";
-const EXPLORER_TRANSACTION_URL = "https://testnet.bscscan.com/tx/";
-
-const tokenAbi = parseAbi([
-  "function decimals() view returns (uint8)",
-  "function symbol() view returns (string)",
-  "function balanceOf(address account) view returns (uint256)",
-  "function allowance(address owner, address spender) view returns (uint256)",
-  "function approve(address spender, uint256 value) returns (bool)",
-]);
-
-const accessAbi = parseAbi([
-  "function getPlan(uint8 planId) view returns ((uint128 minimumBalance, uint128 monthlyFee, bool enabled))",
-  "function accessStatus(address subscriber) view returns (bool active, uint8 planId, uint64 expiresAt, uint256 minimumBalance, uint256 currentBalance)",
-  "function subscribe(uint8 planId, uint16 monthsCount)",
-]);
-
-const elements = {
-  connectButton: document.querySelector("#connectButton"),
-  refreshButton: document.querySelector("#refreshButton"),
-  approveButton: document.querySelector("#approveButton"),
-  subscribeButton: document.querySelector("#subscribeButton"),
-  statusBox: document.querySelector("#statusBox"),
-  transactionLink: document.querySelector("#transactionLink"),
-  networkValue: document.querySelector("#networkValue"),
-  accountValue: document.querySelector("#accountValue"),
-  accountValidation: document.querySelector("#accountValidation"),
-  nativeBalance: document.querySelector("#nativeBalance"),
-  tokenBalance: document.querySelector("#tokenBalance"),
-  allowanceValue: document.querySelector("#allowanceValue"),
-  minimumBalance: document.querySelector("#minimumBalance"),
-  monthlyFee: document.querySelector("#monthlyFee"),
-  requiredBalance: document.querySelector("#requiredBalance"),
-  planEnabled: document.querySelector("#planEnabled"),
-  accessBadge: document.querySelector("#accessBadge"),
-  currentPlan: document.querySelector("#currentPlan"),
-  expirationValue: document.querySelector("#expirationValue"),
-};
-
-let provider;
-let publicClient;
-let walletClient;
-let connectedAccount;
-let currentState;
+const publicReader = createPublicClient({ chain, transport: http(RPC, { retryCount: 1, timeout: 15000 }) });
+let session;
+let snapshot;
 let busy = false;
-let listenersInstalled = false;
+let epoch = 0;
+let pendingHash;
 
-function setStatus(message, kind = "info") {
-  elements.statusBox.textContent = message;
-  elements.statusBox.className = `status ${kind}`;
-  elements.transactionLink.hidden = true;
-}
-
-function setTransactionStatus(message, hash, kind = "pending") {
-  elements.statusBox.textContent = message;
-  elements.statusBox.className = `status ${kind}`;
-  elements.transactionLink.href = `${EXPLORER_TRANSACTION_URL}${hash}`;
-  elements.transactionLink.hidden = false;
-}
-
-function shortAddress(address) {
-  return `${address.slice(0, 8)}…${address.slice(-6)}`;
-}
-
-function formatJolr(value, decimals) {
-  const formatted = formatUnits(value, decimals);
-  return `${new Intl.NumberFormat("pt-BR", {
-    maximumFractionDigits: 6,
-  }).format(Number(formatted))} JOLR`;
-}
-
-function formatTbnb(value) {
-  return `${Number(formatEther(value)).toLocaleString("pt-BR", {
-    minimumFractionDigits: 4,
-    maximumFractionDigits: 6,
-  })} tBNB`;
-}
-
-function formatExpiration(timestamp) {
-  if (timestamp === 0n) {
-    return "Sem assinatura";
+function render() {
+  draw(snapshot, { wallet: Boolean(session), busy });
+  if (pendingHash) {
+    el("actions").hidden = true;
+    el("statusBox").textContent = "Transação pendente. Use Atualizar para conferir o recibo antes de operar.";
   }
-
-  return new Intl.DateTimeFormat("pt-BR", {
-    dateStyle: "medium",
-    timeStyle: "medium",
-    timeZone: "America/Sao_Paulo",
-  }).format(new Date(Number(timestamp) * 1000));
+}
+const isCurrent = id => id === epoch;
+function guard(id) {
+  if (!isCurrent(id)) throw new Error("A conexão mudou.");
 }
 
-function isCorrectTester(address) {
-  return (
-    address?.toLowerCase() === EXPECTED_TESTER.toLowerCase()
-  );
-}
-
-function renderButtons() {
-  const connected = currentState !== undefined;
-  const correctAccount = connected && currentState.correctAccount;
-  const sufficientBalance =
-    connected && currentState.balance >= currentState.requiredBalance;
-  const allowanceReady =
-    connected && currentState.allowance === currentState.monthlyFee;
-  const active = connected && currentState.active;
-  const planEnabled = connected && currentState.planEnabled;
-
-  elements.connectButton.disabled = busy;
-  elements.refreshButton.disabled = busy || !connected;
-
-  elements.approveButton.disabled =
-    busy ||
-    !correctAccount ||
-    !sufficientBalance ||
-    allowanceReady ||
-    active;
-
-  elements.subscribeButton.disabled =
-    busy ||
-    !correctAccount ||
-    !sufficientBalance ||
-    !allowanceReady ||
-    active ||
-    !planEnabled;
-
-  elements.approveButton.textContent = allowanceReady
-    ? "Aprovação concluída"
-    : "Aprovar 500 JOLR";
-
-  elements.subscribeButton.textContent = active
-    ? "Assinatura ativa"
-    : "Assinar Basic por 1 mês";
-}
-
-function setBusy(value) {
-  busy = value;
-  renderButtons();
-}
-
-function getProvider() {
-  if (
-    window.ethereum === undefined ||
-    typeof window.ethereum.request !== "function"
-  ) {
-    throw new Error(
-      "MetaMask não encontrada. Abra esta página no perfil do Chrome que possui a extensão.",
-    );
+function invalidate(message) {
+  epoch++;
+  if (session) {
+    for (const name of ["accountsChanged", "chainChanged", "disconnect"]) {
+      session.provider.removeListener?.(name, walletChanged);
+    }
   }
-
-  return window.ethereum;
+  session = undefined;
+  snapshot = undefined;
+  busy = false;
+  if (el("review").open) el("review").close("cancel");
+  notify(message, "warning");
+  render();
+}
+function walletChanged() {
+  invalidate("A conta ou a rede mudou. Confira a MetaMask e conecte novamente.");
 }
 
-async function ensureBscTestnet() {
-  const currentChainId = await provider.request({
-    method: "eth_chainId",
-  });
-
-  if (currentChainId.toLowerCase() === EXPECTED_CHAIN_ID_HEX) {
-    return;
-  }
-
+async function perform(task) {
+  if (busy) return;
+  const id = ++epoch;
+  busy = true;
+  render();
   try {
-    await provider.request({
-      method: "wallet_switchEthereumChain",
-      params: [{ chainId: EXPECTED_CHAIN_ID_HEX }],
-    });
-  } catch (error) {
-    if (error?.code !== 4902) {
-      throw error;
-    }
-
-    await provider.request({
-      method: "wallet_addEthereumChain",
-      params: [
-        {
-          chainId: EXPECTED_CHAIN_ID_HEX,
-          chainName: "BNB Smart Chain Testnet",
-          nativeCurrency: {
-            name: "Test BNB",
-            symbol: "tBNB",
-            decimals: 18,
-          },
-          rpcUrls: ["https://bsc-testnet-dataseed.bnbchain.org"],
-          blockExplorerUrls: ["https://testnet.bscscan.com"],
-        },
-      ],
-    });
-  }
-}
-
-function installProviderListeners() {
-  if (listenersInstalled || typeof provider.on !== "function") {
-    return;
-  }
-
-  provider.on("accountsChanged", async (accounts) => {
-    if (accounts.length === 0) {
-      connectedAccount = undefined;
-      currentState = undefined;
-      setStatus("MetaMask desconectada.", "warning");
-      renderButtons();
-      return;
-    }
-
-    connectedAccount = getAddress(accounts[0]);
-
-    try {
-      await refreshState();
-    } catch (error) {
-      handleError(error);
-    }
-  });
-
-  provider.on("chainChanged", async () => {
-    try {
-      await refreshState();
-    } catch (error) {
-      handleError(error);
-    }
-  });
-
-  listenersInstalled = true;
-}
-
-async function connectWallet() {
-  try {
-    setBusy(true);
-    setStatus("Solicitando conexão com a MetaMask…", "pending");
-
-    provider = getProvider();
-    await ensureBscTestnet();
-
-    const transport = custom(provider);
-
-    publicClient = createPublicClient({
-      chain: bscTestnet,
-      transport,
-    });
-
-    walletClient = createWalletClient({
-      chain: bscTestnet,
-      transport,
-    });
-
-    const accounts = await walletClient.requestAddresses();
-
-    if (accounts.length === 0) {
-      throw new Error("Nenhuma conta foi autorizada na MetaMask.");
-    }
-
-    connectedAccount = getAddress(accounts[0]);
-    installProviderListeners();
-    await refreshState();
-  } catch (error) {
-    handleError(error);
+    await task(id);
+  } catch (err) {
+    if (!isCurrent(id)) return;
+    snapshot = undefined;
+    const rejected = err?.code === 4001 || err?.cause?.code === 4001 || err?.name === "UserRejectedRequestError";
+    const message = rejected ? "Operação cancelada na MetaMask."
+      : err?.shortMessage ? "Não foi possível concluir a operação na rede de teste. Confira a conexão e atualize."
+      : err?.message || "Falha na consulta.";
+    notify(pendingHash ? "Transação enviada. Confira o recibo antes de tentar novamente. " + message : message,
+      rejected ? "warning" : "error");
   } finally {
-    setBusy(false);
+    if (isCurrent(id)) {
+      busy = false;
+      render();
+    }
   }
 }
 
-async function refreshState() {
-  if (!publicClient || !walletClient || !connectedAccount) {
-    throw new Error("Conecte a MetaMask primeiro.");
-  }
-
-  const chainIdHex = await provider.request({
-    method: "eth_chainId",
-  });
-
-  if (chainIdHex.toLowerCase() !== EXPECTED_CHAIN_ID_HEX) {
-    currentState = undefined;
-    elements.networkValue.textContent = `Rede incorreta (${chainIdHex})`;
-    throw new Error("Selecione BNB Smart Chain Testnet na MetaMask.");
-  }
-
-  const [
-    nativeBalance,
-    decimals,
-    symbol,
-    balance,
-    allowance,
-    plan,
-    accessStatus,
-  ] = await Promise.all([
-    publicClient.getBalance({ address: connectedAccount }),
-    publicClient.readContract({
-      address: TOKEN,
-      abi: tokenAbi,
-      functionName: "decimals",
-    }),
-    publicClient.readContract({
-      address: TOKEN,
-      abi: tokenAbi,
-      functionName: "symbol",
-    }),
-    publicClient.readContract({
-      address: TOKEN,
-      abi: tokenAbi,
-      functionName: "balanceOf",
-      args: [connectedAccount],
-    }),
-    publicClient.readContract({
-      address: TOKEN,
-      abi: tokenAbi,
-      functionName: "allowance",
-      args: [connectedAccount, ACCESS],
-    }),
-    publicClient.readContract({
-      address: ACCESS,
-      abi: accessAbi,
-      functionName: "getPlan",
-      args: [BASIC_PLAN_ID],
-    }),
-    publicClient.readContract({
-      address: ACCESS,
-      abi: accessAbi,
-      functionName: "accessStatus",
-      args: [connectedAccount],
-    }),
+async function ensureWallet(id) {
+  guard(id);
+  const { provider, account } = session;
+  const [chainId, accounts] = await Promise.all([
+    provider.request({ method: "eth_chainId" }),
+    provider.request({ method: "eth_accounts" }),
   ]);
-
-  if (symbol !== "JOLR" || decimals !== 18) {
-    throw new Error("O contrato configurado não corresponde ao JOLR V2.");
+  guard(id);
+  if (Number(chainId) !== V2.chainId || !accounts[0] || !isAddressEqual(accounts[0], account)) {
+    walletChanged();
+    guard(id);
   }
+}
 
-  if (
-    plan.minimumBalance !== EXPECTED_BASIC_MINIMUM ||
-    plan.monthlyFee !== EXPECTED_BASIC_FEE
-  ) {
-    throw new Error(
-      "A configuração on-chain do plano Basic difere dos valores validados.",
-    );
+async function refresh(id, minBlock = 0n) {
+  guard(id);
+  snapshot = undefined;
+  render();
+  notify();
+  if (session) await ensureWallet(id);
+  guard(id);
+  const data = await readSnapshot(session?.reader ?? publicReader, session?.account ?? V2.tester);
+  guard(id);
+  if (session) await ensureWallet(id);
+  guard(id);
+  if (data.blockNumber < minBlock) throw new Error("O provedor ainda não alcançou o bloco confirmado. Atualize.");
+  snapshot = data;
+}
+
+async function connect(id) {
+  if (session) {
+    invalidate("Carteira desconectada do painel.");
+    await perform(reload);
+    return;
   }
-
-  const [active, planId, expiresAt] = accessStatus;
-  const requiredBalance = plan.minimumBalance + plan.monthlyFee;
-  const correctAccount = isCorrectTester(connectedAccount);
-
-  currentState = {
-    nativeBalance,
-    decimals,
-    balance,
-    allowance,
-    minimumBalance: plan.minimumBalance,
-    monthlyFee: plan.monthlyFee,
-    requiredBalance,
-    planEnabled: plan.enabled,
-    active,
-    planId,
-    expiresAt,
-    correctAccount,
+  const provider = window.ethereum;
+  if (typeof provider?.request !== "function") {
+    notify("Para operar, abra o painel no navegador com MetaMask. A consulta pública continua disponível.", "warning");
+    return;
+  }
+  notify("Confirme a conexão na MetaMask.");
+  const accounts = await provider.request({ method: "eth_requestAccounts" });
+  guard(id);
+  if (!accounts[0]) throw new Error("Nenhuma conta foi autorizada.");
+  if (Number(await provider.request({ method: "eth_chainId" })) !== V2.chainId) {
+    guard(id);
+    try {
+      await provider.request({ method: "wallet_switchEthereumChain", params: [{ chainId: "0x61" }] });
+    } catch (err) {
+      if (err?.code !== 4902) throw err;
+      guard(id);
+      await provider.request({ method: "wallet_addEthereumChain", params: [{
+        chainId: "0x61", chainName: "BNB Smart Chain Testnet",
+        nativeCurrency: { name: "Test BNB", symbol: "tBNB", decimals: 18 },
+        rpcUrls: [RPC], blockExplorerUrls: ["https://testnet.bscscan.com"],
+      }] });
+    }
+  }
+  guard(id);
+  const transport = custom(provider, { retryCount: 0 });
+  session = {
+    provider, account: getAddress(accounts[0]),
+    reader: createPublicClient({ chain, transport }),
+    wallet: createWalletClient({ chain, transport }),
   };
+  for (const name of ["accountsChanged", "chainChanged", "disconnect"]) provider.on?.(name, walletChanged);
+  await refresh(id);
+}
 
-  elements.networkValue.textContent = "BNB Smart Chain Testnet (97)";
-  elements.accountValue.textContent = shortAddress(connectedAccount);
-  elements.accountValidation.textContent = correctAccount
-    ? "Joleri Tester confirmada"
-    : "Conta incorreta";
-  elements.accountValidation.className = correctAccount ? "good" : "bad";
-  elements.nativeBalance.textContent = formatTbnb(nativeBalance);
-  elements.tokenBalance.textContent = formatJolr(balance, decimals);
-  elements.allowanceValue.textContent = formatJolr(allowance, decimals);
-  elements.minimumBalance.textContent = formatJolr(
-    plan.minimumBalance,
-    decimals,
-  );
-  elements.monthlyFee.textContent = formatJolr(plan.monthlyFee, decimals);
-  elements.requiredBalance.textContent = formatJolr(
-    requiredBalance,
-    decimals,
-  );
-  elements.planEnabled.textContent = plan.enabled ? "Sim" : "Não";
-  elements.currentPlan.textContent = planId === 0 ? "Nenhum" : String(planId);
-  elements.expirationValue.textContent = formatExpiration(expiresAt);
-  elements.accessBadge.textContent = active ? "Acesso ativo" : "Sem acesso";
-  elements.accessBadge.className = `access-badge ${
-    active ? "active" : "inactive"
-  }`;
+function review(action, q) {
+  const dialog = el("review");
+  dialog.returnValue = "cancel";
+  el("reviewTitle").textContent = el(action + "Button").textContent;
+  el("summary").textContent = action === "revoke"
+    ? "Remover a permissão de gasto do Access. A assinatura existente continua válida."
+    : action === "approve"
+      ? "Permitir que o Access utilize exatamente " + jolr(q.fee) + ". A assinatura exige uma segunda confirmação."
+      : q.plan.name + " por " + q.periods * 30 + " dias. Pagamento de " + jolr(q.fee) +
+        ". Validade estimada até " + date(q.estimatedExpiry) + " (Brasília).";
+  el("destination").textContent = (action === "subscribe" ? "Tesouraria " + V2.treasury : "Access " + V2.access);
+  return new Promise(resolve => {
+    dialog.addEventListener("close", () => resolve(dialog.returnValue === "continue"), { once: true });
+    dialog.showModal();
+  });
+}
 
-  if (!correctAccount) {
-    setStatus(
-      `Conta incorreta. Selecione Joleri Tester (${shortAddress(
-        EXPECTED_TESTER,
-      )}) na MetaMask.`,
-      "warning",
-    );
-  } else if (active) {
-    setStatus("Assinatura Basic ativa e validada on-chain.", "success");
-  } else if (balance < requiredBalance) {
-    setStatus(
-      `Saldo insuficiente. São necessários ${formatJolr(
-        requiredBalance,
-        decimals,
-      )}.`,
-      "warning",
-    );
-  } else if (allowance !== plan.monthlyFee) {
-    setStatus(
-      "Pré-validação concluída. O próximo passo é aprovar exatamente 500 JOLR.",
-      "info",
-    );
+const permissions = { approve: "canApprove", revoke: "canRevoke", subscribe: "canSubscribe" };
+
+async function transact(id, action) {
+  if (!session || !snapshot || pendingHash) return;
+  const { account, reader, wallet } = session;
+  const [planId, periods] = selection();
+  const before = quote(snapshot, planId, periods);
+  if (!before[permissions[action]] || !await review(action, before)) return;
+  guard(id);
+  const prev = snapshot;
+  await refresh(id);
+  guard(id);
+  const s = snapshot;
+  const q = quote(s, planId, periods);
+  if (!q[permissions[action]] || q.fee !== before.fee || q.required !== before.required ||
+      before.unexpired !== q.unexpired || prev.expiresAt !== s.expiresAt || prev.allowance !== s.allowance || prev.balance !== s.balance) {
+    notify("Os dados mudaram. Revise o resumo atualizado antes de confirmar.", "warning");
+    return;
+  }
+  const buying = action === "subscribe";
+  const value = action === "revoke" ? 0n : q.fee;
+  notify("Simulando a operação na rede de teste…");
+  const { request } = await reader.simulateContract(buying
+    ? { account, address: V2.access, abi: accessAbi, functionName: "subscribe", args: [planId, periods] }
+    : { account, address: V2.token, abi: tokenAbi, functionName: "approve", args: [V2.access, value] });
+  await ensureWallet(id);
+  guard(id);
+  notify("Confira a operação na MetaMask.");
+  const hash = await wallet.writeContract(request);
+  if (!/^0x[0-9a-f]{64}$/i.test(hash)) throw new Error("Identificador de transação inválido.");
+  el("transactionLink").href = "https://testnet.bscscan.com/tx/" + hash;
+  el("transactionLink").hidden = false;
+  pendingHash = hash;
+  if (!isCurrent(id)) {
+    render();
+    notify("Carteira alterada durante o envio. Confira o recibo antes de operar.", "warning");
+    return;
+  }
+  notify("Aguardando o recibo na BSC Testnet…");
+  render();
+  const receipt = await reader.waitForTransactionReceipt({ hash, confirmations: 1, timeout: 120000 });
+  guard(id);
+  if (receipt.transactionHash !== hash || receipt.status !== "success") {
+    pendingHash = undefined;
+    throw new Error("Transação substituída ou revertida. Confira o recibo e atualize.");
+  }
+  let expectedExpiry;
+  if (buying) {
+    const block = await reader.getBlock({ blockHash: receipt.blockHash });
+    expectedExpiry = confirmPurchase(receipt, block.timestamp, {
+      hash, planId, periods, fee: q.fee, priorExpiry: s.expiresAt,
+    });
   } else {
-    setStatus(
-      "Aprovação confirmada. A assinatura Basic já pode ser enviada.",
-      "success",
-    );
+    const approved = parseEventLogs({ abi: tokenAbi, logs: receipt.logs, eventName: "Approval" });
+    if (!approved.some(e => !e.removed && isAddressEqual(e.address, V2.token) &&
+        isAddressEqual(e.args.owner, account) && isAddressEqual(e.args.spender, V2.access) &&
+        e.args.value === value)) throw new Error("Não foi possível conferir a aprovação.");
   }
-
-  renderButtons();
+  guard(id);
+  pendingHash = undefined;
+  await refresh(id, receipt.blockNumber);
+  guard(id);
+  if (buying ? !snapshot.active || snapshot.planId !== planId ||
+      snapshot.expiresAt !== expectedExpiry || snapshot.allowance !== 0n : snapshot.allowance !== value) {
+    throw new Error("O recibo foi confirmado, mas o estado da carteira mudou. Verifique antes de repetir.");
+  }
+  notify(buying ? "Assinatura " + q.plan.name + " confirmada." :
+    action === "revoke" ? "Aprovação zerada." : "Aprovação confirmada. Agora revise a assinatura.", "success");
 }
 
-async function assertReadyAccount() {
-  const accounts = await walletClient.getAddresses();
-
-  if (accounts.length === 0) {
-    throw new Error("MetaMask desconectada.");
-  }
-
-  connectedAccount = getAddress(accounts[0]);
-
-  if (!isCorrectTester(connectedAccount)) {
-    throw new Error("Selecione a conta Joleri Tester na MetaMask.");
-  }
-
-  const chainIdHex = await provider.request({ method: "eth_chainId" });
-
-  if (chainIdHex.toLowerCase() !== EXPECTED_CHAIN_ID_HEX) {
-    throw new Error("Selecione BNB Smart Chain Testnet na MetaMask.");
-  }
+async function reload(id) {
+  if (pendingHash) {
+    const receipt = await publicReader.getTransactionReceipt({ hash: pendingHash });
+    guard(id);
+    if (receipt.transactionHash !== pendingHash) throw new Error("Confira a transação pendente.");
+    const succeeded = receipt.status === "success";
+    pendingHash = undefined;
+    await refresh(id, receipt.blockNumber);
+    guard(id);
+    notify(succeeded ? "Transação registrada. Confira o recibo e os dados atualizados."
+      : "A transação foi revertida.", "warning");
+  } else await refresh(id);
 }
-
-async function approveMonthlyFee() {
-  try {
-    setBusy(true);
-    await assertReadyAccount();
-    await refreshState();
-
-    if (currentState.active) {
-      throw new Error("A assinatura já está ativa.");
-    }
-
-    if (currentState.balance < currentState.requiredBalance) {
-      throw new Error("Saldo JOLR insuficiente para o plano Basic.");
-    }
-
-    if (currentState.allowance === currentState.monthlyFee) {
-      throw new Error("A mensalidade exata de 500 JOLR já está aprovada.");
-    }
-
-    setStatus("Simulando a aprovação de 500 JOLR…", "pending");
-
-    const { request } = await publicClient.simulateContract({
-      address: TOKEN,
-      abi: tokenAbi,
-      functionName: "approve",
-      args: [ACCESS, currentState.monthlyFee],
-      account: connectedAccount,
-    });
-
-    const hash = await walletClient.writeContract(request);
-
-    setTransactionStatus(
-      "Aprovação enviada. Aguardando confirmação…",
-      hash,
-    );
-
-    const receipt = await publicClient.waitForTransactionReceipt({
-      hash,
-      confirmations: 1,
-    });
-
-    if (receipt.status !== "success") {
-      throw new Error("A transação de aprovação falhou.");
-    }
-
-    await refreshState();
-    setTransactionStatus("Aprovação de 500 JOLR confirmada.", hash, "success");
-  } catch (error) {
-    handleError(error);
-  } finally {
-    setBusy(false);
-  }
+initView(render);
+el("connectButton").onclick = () => perform(connect);
+el("refreshButton").onclick = () => perform(reload);
+for (const action of Object.keys(permissions)) {
+  el(action + "Button").onclick = () => perform(id => transact(id, action));
 }
-
-async function subscribeBasic() {
-  try {
-    setBusy(true);
-    await assertReadyAccount();
-    await refreshState();
-
-    if (currentState.active) {
-      throw new Error("A assinatura já está ativa.");
-    }
-
-    if (!currentState.planEnabled) {
-      throw new Error("O plano Basic está desabilitado.");
-    }
-
-    if (currentState.balance < currentState.requiredBalance) {
-      throw new Error("Saldo JOLR insuficiente para o plano Basic.");
-    }
-
-    if (currentState.allowance !== currentState.monthlyFee) {
-      throw new Error("Aprove exatamente 500 JOLR antes de assinar.");
-    }
-
-    setStatus("Simulando a assinatura Basic…", "pending");
-
-    const { request } = await publicClient.simulateContract({
-      address: ACCESS,
-      abi: accessAbi,
-      functionName: "subscribe",
-      args: [BASIC_PLAN_ID, PURCHASE_MONTHS],
-      account: connectedAccount,
-    });
-
-    const hash = await walletClient.writeContract(request);
-
-    setTransactionStatus(
-      "Assinatura enviada. Aguardando confirmação…",
-      hash,
-    );
-
-    const receipt = await publicClient.waitForTransactionReceipt({
-      hash,
-      confirmations: 1,
-    });
-
-    if (receipt.status !== "success") {
-      throw new Error("A transação de assinatura falhou.");
-    }
-
-    await refreshState();
-
-    if (!currentState.active) {
-      throw new Error(
-        "A transação confirmou, mas o acesso ainda não aparece como ativo.",
-      );
-    }
-
-    setTransactionStatus("Assinatura Basic ativada com sucesso.", hash, "success");
-  } catch (error) {
-    handleError(error);
-  } finally {
-    setBusy(false);
-  }
-}
-
-function handleError(error) {
-  const message =
-    error?.shortMessage ||
-    error?.details ||
-    error?.message ||
-    "Erro desconhecido.";
-
-  const rejected =
-    error?.code === 4001 ||
-    message.toLowerCase().includes("user rejected") ||
-    message.toLowerCase().includes("user denied");
-
-  setStatus(
-    rejected ? "Operação cancelada na MetaMask." : message,
-    rejected ? "warning" : "error",
-  );
-  renderButtons();
-}
-
-elements.connectButton.addEventListener("click", connectWallet);
-
-elements.refreshButton.addEventListener("click", async () => {
-  try {
-    setBusy(true);
-    await refreshState();
-  } catch (error) {
-    handleError(error);
-  } finally {
-    setBusy(false);
-  }
-});
-
-elements.approveButton.addEventListener("click", approveMonthlyFee);
-elements.subscribeButton.addEventListener("click", subscribeBasic);
-
-if (window.ethereum === undefined) {
-  setStatus(
-    "MetaMask não encontrada neste perfil do navegador.",
-    "error",
-  );
-}
-
-renderButtons();
+perform(refresh);

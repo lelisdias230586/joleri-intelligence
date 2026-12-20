@@ -4,6 +4,23 @@ MVP técnico de um token de utilidade para acesso a sinais e previsões de tradi
 
 > **Estado atual:** protótipo para desenvolvimento e testnet. Não foi implantado em mainnet, não possui liquidez, não está listado na Binance e não está autorizado para venda pública.
 
+## Painel de assinaturas 2.1
+
+A versão 2.1 usa os contratos V2 já implantados na BSC Testnet. Ela permite comparar Basic, Pro e Elite, simular de 30 a 360 dias e consultar a carteira Joleri Tester sem conectar uma carteira. As operações no painel continuam restritas à conta de teste na rede 97.
+
+Com Node.js 22.13 ou superior, na raiz do projeto, execute no PowerShell
+
+```powershell
+npm ci
+npm run check
+npm run validate:subscription-v2
+npm run dapp
+```
+
+Abra [o painel local](http://127.0.0.1:5173). A consulta usa o RPC público da BNB Chain. A validação separa o recibo da primeira compra do estado atual. Uma assinatura vencida mantém seu histórico de pagamento. O painel e a consulta dispensam chaves de implantação.
+
+Consulte o [guia do painel e dos testes](docs/ASSINATURAS_V2_1.md) antes de usar a carteira.
+
 ## O que está incluído
 
 - `JoleriToken.sol`: BEP-20/ERC-20 de oferta fixa, sem função de emissão adicional e sem taxa de transferência.
@@ -41,7 +58,7 @@ Os valores são referências técnicas e devem ser reavaliados antes de qualquer
 
 O usuário precisa conservar o saldo mínimo **depois** de pagar a mensalidade. A plataforma deve consultar `accessStatus(carteira)` a cada sessão ou solicitação protegida. Transferir tokens e ficar abaixo do limite suspende o acesso automaticamente; os tokens não são confiscados.
 
-O limite de saldo é registrado no momento da compra e não muda durante o período já pago. Extensões usam os valores vigentes. A troca de plano fica bloqueada enquanto houver tempo ativo, evitando conversões indevidas entre mensalidades de níveis diferentes.
+O contrato registra o limite de saldo no momento da compra. Uma extensão grava os termos vigentes de imediato. Se o mínimo mudou, o painel bloqueia a extensão antecipada para preservar o período pago. A troca de plano fica bloqueada enquanto houver tempo ativo, evitando conversões indevidas entre mensalidades de níveis diferentes.
 
 ## Requisitos
 
